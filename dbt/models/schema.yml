@@ -1,0 +1,26 @@
+version: 2
+
+sources:
+  - name: brut
+    schema: brut
+    tables:
+      - name: rte_consolide
+      - name: rte_temps_reel
+      - name: meteo
+
+models:
+  - name: demi_heures
+    description: Consommation, prévision de RTE et température prévue, par demi-heure.
+    columns:
+      - name: date_heure
+        description: Début de la demi-heure, en UTC.
+        data_tests: [unique, not_null]
+      - name: jour
+        description: Jour en heure de Paris.
+        data_tests: [not_null]
+      - name: consommation
+        description: Consommation nationale en MW. Vide pour les heures à venir.
+      - name: prevision_rte
+        description: Prévision publiée par RTE la veille, en MW.
+      - name: temperature
+        description: Température nationale prévue la veille à 0 h UTC, en °C.

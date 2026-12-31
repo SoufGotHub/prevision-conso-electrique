@@ -1,0 +1,18 @@
+services:
+  # À lancer une fois par jour : docker compose run --rm pipeline
+  pipeline:
+    build: .
+    command: sh -c "python -m conso collecter && python -m conso transformer && python -m conso prevoir"
+    volumes: &volumes
+      - donnees:/app/donnees
+      - modeles:/app/modeles
+    profiles: [pipeline]
+
+  api:
+    build: .
+    ports: ["8000:8000"]
+    volumes: *volumes
+
+volumes:
+  donnees:
+  modeles:

@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prévision de la consommation électrique française</title>
+<style>
+:root { color-scheme: light; --fond: #f6f6f4; --surface: #fff; --texte: #191919; --discret: #666; --trait: #e4e4e0; --modele: #257de0; --rte: #f47230; }
+@media (prefers-color-scheme: dark) {
+  :root { color-scheme: dark; --fond: #111; --surface: #191919; --texte: #efefef; --discret: #9c9c9c; --trait: #333; --modele: #338ced; --rte: #e76624; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--fond); color: var(--texte); font: 16px/1.5 system-ui, sans-serif; }
+main { max-width: 960px; margin: 0 auto; padding: 32px 16px 48px; }
+h1 { font-size: 1.7rem; line-height: 1.25; margin: 0 0 8px; }
+h2 { font-size: 1.15rem; margin: 0 0 4px; }
+p { margin: 0 0 12px; } .discret { color: var(--discret); font-size: .9rem; }
+section { background: var(--surface); border: 1px solid var(--trait); border-radius: 8px; padding: 20px; margin-top: 20px; }
+.chiffres { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 16px; }
+.chiffres strong { display: block; font-size: 1.6rem; line-height: 1.2; }
+.legende { display: flex; gap: 20px; flex-wrap: wrap; font-size: .9rem; margin: 8px 0; }
+.legende span::before, .bulle i { content: ""; display: inline-block; width: 18px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; background: var(--c); }
+.graphe { position: relative; } svg { display: block; width: 100%; height: 280px; } svg text { fill: var(--discret); font-size: 12px; }
+svg:focus-visible { outline: 2px solid var(--modele); }
+.bulle { position: absolute; top: 0; pointer-events: none; background: var(--surface); border: 1px solid var(--trait); border-radius: 6px; padding: 6px 10px; font-size: .85rem; white-space: nowrap; box-shadow: 0 2px 8px #0002; }
+.bulle div:first-child { color: var(--discret); }
+.table { overflow-x: auto; } table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--trait); } th:first-child, td:first-child { text-align: left; }
+summary { cursor: pointer; margin-top: 12px; } a { color: inherit; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Combien d'électricité la France va-t-elle consommer demain&nbsp;?</h1>
+  <p>Chaque jour, un modèle de machine learning prévoit la consommation du lendemain. Son erreur est comparée à celle de la prévision officielle de RTE.</p>
+  <section>
+    <h2 id="titre-jour"></h2><p class="discret" id="faite"></p>
+    <div class="chiffres" id="chiffres-jour"></div><div id="g-jour"></div>
+  </section>
+  <section>
+    <h2>Erreur sur la période de test</h2><p class="discret" id="periode"></p>
+    <div class="chiffres" id="chiffres-test"></div><div id="g-test"></div>
+    <p class="discret">La prévision de RTE est en moyenne plus basse que la consommation consolidée publiée ensuite. La version corrigée retire cet écart moyen, calculé sur les 28 jours précédents, pour une comparaison juste.</p>
+  </section>
+  <section>
+    <h2>Suivi en direct</h2>
+    <p class="discret">Prévisions enregistrées la veille et jamais modifiées. Erreur moyenne en MW.</p>
+    <div class="table" id="scores"></div>
+  </section>
+  <p class="discret" style="margin-top:20px">Données : <a href="https://odre.opendatasoft.com/explore/dataset/eco2mix-national-tr/">éCO2mix, RTE / ODRÉ</a> (Licence Ouverte), <a href="https://registry.opendata.aws/noaa-gfs-bdp-pds/">GFS, NOAA</a> (données publiques).</p>
+</main>
+<script>
+const D = /*DONNEES*/null;
+const nb = v => Math.round(v).toLocaleString("fr-FR");
+const jourFr = (j, o = { day: "numeric", month: "long", year: "numeric" }) => new Date(j + "T12:00").toLocaleDateString("fr-FR", o);
+const el = (nom, texte, parent) => { const e = document.createElement(nom); if (texte != null) e.textContent = texte; if (parent) parent.append(e); return e; };
+const svg = (nom, attributs, parent) => { const e = document.createElementNS("http://www.w3.org/2000/svg", nom); for (const [k, v] of Object.entries(attributs)) e.setAttribute(k, v); parent.append(e); return e; };
+function chiffre(id, valeur, libelle) { const d = el("div", null, document.getElementById(id)); el("strong", valeur, d); el("span", libelle, d).className = "discret"; }
+function tableau(parent, entetes, lignes) {
+  const t = el("table", null, parent), h = el("tr", null, el("thead", null, t)), b = el("tbody", null, t);
+  entetes.forEach(x => el("th", x, h));
+  lignes.forEach(l => { const r = el("tr", null, b); l.forEach(x => el("td", x, r)); });
+}
+function courbes(id, x, series, { zero = false, graduation, unite = "MW" }) {
+  const hote = document.getElementById(id);
+  const legende = el("div", null, hote); legende.className = "legende";
+  series.forEach(s => el("span", s.nom, legende).style.setProperty("--c", s.couleur));
+  const cadre = el("div", null, hote); cadre.className = "graphe";
+  function dessiner() {
+    cadre.replaceChildren();
+    const L = cadre.clientWidth, H = 280, g = 58, d = 12, h = 12, b = 28;
+    const v = series.flatMap(s => s.y), max0 = Math.max(...v), min0 = zero ? 0 : Math.min(...v);
+    const pas = [100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000].find(p => (max0 - min0) / p <= 5) || 20000;
+    const bas = Math.floor(min0 / pas) * pas, haut = Math.ceil(max0 / pas) * pas;
+    const X = i => g + i * (L - g - d) / (x.length - 1), Y = n => h + (haut - n) * (H - h - b) / (haut - bas);
+    const s = svg("svg", { viewBox: `0 0 ${L} ${H}`, role: "img", tabindex: 0, "aria-label": series.map(k => k.nom).join(" et ") + ", en " + unite + ". Valeurs dans le tableau ci-dessous." }, cadre);
+    for (let n = bas; n <= haut; n += pas) {
+      svg("line", { x1: g, x2: L - d, y1: Y(n), y2: Y(n), stroke: "var(--trait)" }, s);
+      svg("text", { x: g - 8, y: Y(n) + 4, "text-anchor": "end" }, s).textContent = nb(n);
+    }
+    const tous = Math.ceil(x.length / (L < 500 ? 4 : 8));
+    for (let i = 0; i < x.length; i += tous) svg("text", { x: X(i), y: H - 8, "text-anchor": i ? "middle" : "start" }, s).textContent = graduation(x[i]);
+    series.forEach(k => svg("path", { d: k.y.map((n, i) => (i ? "L" : "M") + X(i) + " " + Y(n)).join(""), fill: "none", stroke: k.couleur, "stroke-width": 2, "stroke-linejoin": "round" }, s));
+    const trait = svg("line", { y1: h, y2: H - b, stroke: "var(--discret)", visibility: "hidden" }, s);
+    const bulle = el("div", null, cadre); bulle.className = "bulle"; bulle.hidden = true;
+    let i = 0;
+    const montrer = n => {
+      i = Math.max(0, Math.min(x.length - 1, n)); bulle.replaceChildren(); el("div", graduation(x[i], true), bulle);
+      series.forEach(k => { const r = el("div", null, bulle), c = el("i", null, r); c.style.setProperty("--c", k.couleur); el("strong", nb(k.y[i]) + " " + unite, r); r.append(" " + k.nom); });
+      bulle.hidden = false; trait.setAttribute("x1", X(i)); trait.setAttribute("x2", X(i)); trait.setAttribute("visibility", "visible");
+      bulle.style.left = Math.max(0, X(i) + 12 + bulle.offsetWidth > L ? X(i) - 12 - bulle.offsetWidth : X(i) + 12) + "px";
+    };
+    const cacher = () => { bulle.hidden = true; trait.setAttribute("visibility", "hidden"); };
+    s.addEventListener("pointermove", e => montrer(Math.round((e.clientX - s.getBoundingClientRect().left - g) / (L - g - d) * (x.length - 1))));
+    s.addEventListener("pointerleave", cacher); s.addEventListener("focus", () => montrer(i)); s.addEventListener("blur", cacher);
+    s.addEventListener("keydown", e => { const p = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (p) { e.preventDefault(); montrer(i + p); } });
+  }
+  dessiner(); let largeur = cadre.clientWidth;
+  addEventListener("resize", () => { if (cadre.clientWidth !== largeur) { largeur = cadre.clientWidth; dessiner(); } });
+  const plus = el("details", null, hote); el("summary", "Voir les valeurs", plus);
+  const zone = el("div", null, plus); zone.className = "table";
+  tableau(zone, ["", ...series.map(k => k.nom + " (" + unite + ")")], x.map((t, n) => [graduation(t, true), ...series.map(k => nb(k.y[n]))]));
+}
+const p = D.prevision, t = D.test, r = t.resume;
+const M = { nom: "Modèle", couleur: "var(--modele)" }, R = { nom: "RTE", couleur: "var(--rte)" };
+document.getElementById("titre-jour").textContent = "Prévision pour le " + jourFr(p.jour);
+document.getElementById("faite").textContent = "Calculée le " + new Date(p.faite_le).toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short", timeZone: "Europe/Paris" }) + ", heure de Paris." + (p.rte ? "" : " La prévision de RTE n'était pas encore complète.");
+const pointe = Math.max(...p.modele);
+chiffre("chiffres-jour", nb(p.modele.reduce((a, b) => a + b) / p.modele.length) + " MW", "consommation moyenne prévue");
+chiffre("chiffres-jour", nb(pointe) + " MW", "pointe prévue à " + p.heures[p.modele.indexOf(pointe)]);
+courbes("g-jour", p.heures, [{ ...M, y: p.modele }, ...(p.rte ? [{ ...R, y: p.rte }] : [])], { graduation: h => h });
+document.getElementById("periode").textContent = `Du ${jourFr(r.periode[0])} au ${jourFr(r.periode[1])}, ${r.jours} jours rejoués dans l'ordre du temps. Erreur absolue moyenne par semaine.`;
+const pc = v => v.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " %";
+chiffre("chiffres-test", pc(r.modele.mape), `modèle (${nb(r.modele.mae)} MW)`);
+chiffre("chiffres-test", pc(r.rte_corrigee.mape), `RTE, corrigée de son écart moyen (${nb(r.rte_corrigee.mae)} MW)`);
+chiffre("chiffres-test", pc(r.rte.mape), `RTE, telle que publiée (${nb(r.rte.mae)} MW)`);
+chiffre("chiffres-test", pc(r.reference.mape), `même heure, semaine précédente (${nb(r.reference.mae)} MW)`);
+courbes("g-test", t.semaines, [{ ...M, y: t.modele }, { nom: "RTE corrigée", couleur: "var(--rte)", y: t.rte }], { zero: true, graduation: (j, long) => (long ? "Semaine du " : "") + jourFr(j, long ? undefined : { month: "short", year: "2-digit" }) });
+const zone = document.getElementById("scores");
+if (D.scores.length) tableau(zone, ["Jour", "Modèle", "RTE", "Consommation moyenne"], D.scores.map(s => [jourFr(s.jour), nb(s.mae_modele), nb(s.mae_rte), nb(s.consommation_moyenne)]));
+else el("p", "La première erreur s'affichera quand le premier jour prévu sera terminé.", zone);
+</script>
+</body>
+</html>

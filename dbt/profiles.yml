@@ -1,0 +1,7 @@
+conso:
+  target: local
+  outputs:
+    local:
+      type: duckdb
+      path: "{{ env_var('CONSO_BASE', '../donnees/conso.duckdb') }}"
+      threads: 2

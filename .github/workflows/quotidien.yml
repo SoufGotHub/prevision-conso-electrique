@@ -1,0 +1,45 @@
+name: Prévision quotidienne
+on:
+  schedule:
+    # 11 h 20 à Paris l'hiver, 12 h 20 l'été : après la météo de 0 h UTC et l'heure limite de 10 h.
+    - cron: "20 10 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: quotidien
+jobs:
+  prevision:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m conso tout
+      - name: Enregistrer la prévision
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add suivi
+          git diff --cached --quiet || git commit -m "Prévision du $(date -d tomorrow +%F)"
+          git pull --rebase
+          git push
+      - uses: actions/upload-pages-artifact@v3
+        if: vars.PAGES == 'oui'
+        with:
+          path: site
+
+  # Page publique : activer GitHub Pages, puis créer la variable de dépôt PAGES avec la valeur « oui ».
+  publication:
+    needs: prevision
+    if: vars.PAGES == 'oui'
+    runs-on: ubuntu-latest
+    environment: github-pages
+    steps:
+      - uses: actions/deploy-pages@v4
