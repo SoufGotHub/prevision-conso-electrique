@@ -3,7 +3,9 @@
 Chaque jour, ce projet prévoit la consommation d'électricité du lendemain, par demi-heure, et compare
 son erreur à celle de la prévision officielle de RTE.
 
-![Page de démonstration](docs/page.png)
+**[Voir la prévision du jour](https://soufgothub.github.io/prevision-conso-electrique/)**
+
+[![Page de démonstration](docs/page.png)](https://soufgothub.github.io/prevision-conso-electrique/)
 
 ## Résultats sur 2026
 
